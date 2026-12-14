@@ -1,0 +1,96 @@
+name: CarLink OBD-BT CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  format-and-static-analysis:
+    name: Formatacao, #includes e Analise Estatica
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout do repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar ferramentas de qualidade C
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-format clang-tidy cppcheck cmake ninja-build libcjson-dev libcmocka-dev zlib1g-dev
+
+      - name: Verificar funcoes C inseguras banidas
+        run: |
+          if grep -rnE '\b(gets|strcpy|strcat|sprintf|vsprintf)\s*\(' include/ src/ tests/; then
+            echo "Funcoes C inseguras detectadas!"
+            exit 1
+          fi
+
+      - name: Verificar formatacao e ordem de #includes (clang-format)
+        run: ./scripts/format.sh --check
+
+      - name: Executar Cppcheck (C11)
+        run: |
+          cppcheck --enable=warning,style,performance,portability \
+            --std=c11 --inline-suppr --suppressions-list=.cppcheck-suppressions \
+            --error-exitcode=1 -I include src tests
+
+      - name: Configurar CMake (compile_commands.json) e rodar clang-tidy
+        run: |
+          cmake -B build/ci -G Ninja -DCARLINK_USE_FETCHCONTENT=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          clang-tidy -p build/ci src/*.c tests/*.c
+
+  build-and-test-sanitizers:
+    name: Build C11 + ASan/UBSan + CMocka
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout do repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar dependencias de build e testes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang libcjson-dev libcmocka-dev zlib1g-dev
+
+      - name: Compilar com ASan, UBSan e -Werror
+        env:
+          CC: clang
+        run: |
+          cmake -B build/ci-asan -G Ninja \
+            -DCARLINK_USE_FETCHCONTENT=ON \
+            -DCARLINK_ENABLE_SANITIZERS=ON \
+            -DCARLINK_WARNINGS_AS_ERRORS=ON
+          cmake --build build/ci-asan
+
+      - name: Executar testes unitarios (CTest)
+        run: ctest --test-dir build/ci-asan --output-on-failure
+
+      - name: Executar simulador do conector OBD-II -> Bluetooth
+        run: ./build/ci-asan/carlink_bridge
+
+  android-ndk-cross-compile:
+    name: Cross-Compile Android Multimedia (arm64-v8a)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout do repositorio
+        uses: actions/checkout@v4
+
+      - name: Setup Android NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar Ninja e CMake
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+
+      - name: Compilar libcarlink_jni.so (arm64-v8a)
+        run: |
+          NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -n 1)
+          cmake -B build/android-arm64 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DCARLINK_USE_FETCHCONTENT=ON \
+            -DCARLINK_BUILD_TESTS=OFF \
+            -DCARLINK_WARNINGS_AS_ERRORS=ON
+          cmake --build build/android-arm64

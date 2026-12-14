@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "carlink-obd-bt",
+  "version-semver": "1.0.0",
+  "description": "Motor em C11 para coleta de telemetria OBD-II/CAN no cabo do veiculo e transmissao Bluetooth para multimidias Android",
+  "license": "MIT",
+  "dependencies": [
+    "cjson",
+    "zlib"
+  ],
+  "default-features": [
+    "tests"
+  ],
+  "features": {
+    "tests": {
+      "description": "Habilita suite de testes unitarios com CMocka",
+      "dependencies": [
+        "cmocka"
+      ]
+    }
+  }
+}

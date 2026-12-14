@@ -1,0 +1,108 @@
+#!/usr/bin/env sh
+set -eu
+
+echo "[CarLink pre-commit] Validando protecoes de commit..."
+
+# 1. Bloquear commits diretos em branches protegidas (main/master)
+BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null || echo "DETACHED")
+if [ "$BRANCH" = "main" ] || [ "$BRANCH" = "master" ]; then
+  if [ "${CARLINK_ALLOW_MAIN_COMMIT:-0}" != "1" ]; then
+    echo "ERRO: Commits diretos na branch '$BRANCH' estao bloqueados." >&2
+    echo "Crie uma branch de feature (ex: git checkout -b feat/obd-pid-rpm) e abra um PR." >&2
+    exit 1
+  fi
+fi
+
+# Lista arquivos staged (Adicionados, Copiados, Modificados)
+STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM)
+if [ -z "$STAGED_FILES" ]; then
+  exit 0
+fi
+
+# 2. Bloquear arquivos grandes (> 512 KB) e possiveis segredos
+MAX_BYTES=524288
+for FILE in $STAGED_FILES; do
+  if [ -f "$FILE" ]; then
+    SIZE=$(wc -c < "$FILE" | tr -d ' ')
+    if [ "$SIZE" -gt "$MAX_BYTES" ]; then
+      echo "ERRO: Arquivo '$FILE' excede 512 KB ($SIZE bytes). Nao comite binarios ou dumps." >&2
+      exit 1
+    fi
+    if grep -qE '(BEGIN (RSA|OPENSSH|EC|DSA) PRIVATE KEY|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})' "$FILE"; then
+      echo "ERRO: Possivel chave privada ou segredo detectado em '$FILE'." >&2
+      exit 1
+    fi
+  fi
+done
+
+# Filtra apenas arquivos C e Headers em include/, src/, tests/
+STAGED_C_FILES=$(echo "$STAGED_FILES" | grep -E '^(include|src|tests)/.*\.(c|h)$' || true)
+if [ -z "$STAGED_C_FILES" ]; then
+  exit 0
+fi
+
+# 3. Bloquear funcoes C inseguras (risco de buffer overflow em firmware automotivo)
+UNSAFE_MATCHES=""
+for FILE in $STAGED_C_FILES; do
+  if [ -f "$FILE" ]; then
+    MATCH=$(grep -nE '\b(gets|strcpy|strcat|sprintf|vsprintf)\s*\(' "$FILE" || true)
+    if [ -n "$MATCH" ]; then
+      UNSAFE_MATCHES="${UNSAFE_MATCHES}\n${FILE}:\n${MATCH}"
+    fi
+  fi
+done
+
+if [ -n "$UNSAFE_MATCHES" ]; then
+  echo "ERRO: Funcoes C inseguras detectadas (use fgets, snprintf, strncpy/memcpy com bounds):" >&2
+  printf "%b\n" "$UNSAFE_MATCHES" >&2
+  exit 1
+fi
+
+# 4. Verificar formatacao e ordem de #includes com clang-format
+if ! command -v clang-format >/dev/null 2>&1; then
+  echo "ERRO: 'clang-format' nao encontrado. Instale o LLVM para validar formatacao e #includes." >&2
+  exit 1
+fi
+
+echo "[CarLink pre-commit] Verificando clang-format e #includes..."
+for FILE in $STAGED_C_FILES; do
+  if [ -f "$FILE" ]; then
+    clang-format --dry-run --Werror "$FILE"
+  fi
+done
+
+# 5. Analise estatica com Cppcheck nos arquivos staged
+if ! command -v cppcheck >/dev/null 2>&1; then
+  echo "ERRO: 'cppcheck' nao encontrado. Instale o Cppcheck para checagem estatica antes do commit." >&2
+  exit 1
+fi
+
+echo "[CarLink pre-commit] Executando Cppcheck..."
+# shellcheck disable=SC2086
+cppcheck \
+  --enable=warning,style,performance,portability \
+  --std=c11 \
+  --inline-suppr \
+  --suppressions-list=.cppcheck-suppressions \
+  --error-exitcode=1 \
+  -I include \
+  $STAGED_C_FILES
+
+# 6. Analise AST opcional com clang-tidy se compile_commands.json existir
+COMPILE_DB=""
+if [ -f "build/dev-linux/compile_commands.json" ]; then
+  COMPILE_DB="build/dev-linux"
+elif [ -f "build/dev-windows/compile_commands.json" ]; then
+  COMPILE_DB="build/dev-windows"
+fi
+
+if [ -n "$COMPILE_DB" ] && command -v clang-tidy >/dev/null 2>&1; then
+  STAGED_ONLY_C=$(echo "$STAGED_C_FILES" | grep -E '\.c$' || true)
+  if [ -n "$STAGED_ONLY_C" ]; then
+    echo "[CarLink pre-commit] Executando clang-tidy..."
+    # shellcheck disable=SC2086
+    clang-tidy -p "$COMPILE_DB" $STAGED_ONLY_C
+  fi
+fi
+
+echo "[CarLink pre-commit] Todas as verificacoes passaram!"

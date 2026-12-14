@@ -1,0 +1,50 @@
+---
+Language: Cpp
+BasedOnStyle: LLVM
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 100
+BreakBeforeBraces: Attach
+PointerAlignment: Right
+AlignTrailingComments: true
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AlwaysBreakAfterReturnType: None
+BinPackArguments: false
+BinPackParameters: false
+BreakBeforeBinaryOperators: NonAssignment
+IndentCaseLabels: true
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1
+ReflowComments: true
+SpaceAfterCStyleCast: false
+SpaceBeforeParens: ControlStatements
+
+# Organizacao automatica de #includes (equivalente a isort no C)
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+IncludeIsMainRegex: '(\.c)?$'
+IncludeCategories:
+  # 1. Headers internos do projeto CarLink
+  - Regex: '^"carlink/.*"'
+    Priority: 1
+    SortPriority: 1
+  # 2. Outros headers locais entre aspas
+  - Regex: '^".*"'
+    Priority: 2
+    SortPriority: 2
+  # 3. Bibliotecas de terceiros (vcpkg: cJSON, zlib, CMocka)
+  - Regex: '^<(cjson|cmocka|zlib).*>'
+    Priority: 3
+    SortPriority: 3
+  # 4. Headers de plataforma / Android NDK / POSIX
+  - Regex: '^<(jni|android|bluetooth|unistd|pthread|fcntl|termios).*>'
+    Priority: 4
+    SortPriority: 4
+  # 5. Biblioteca Padrao C (stdlib)
+  - Regex: '^<.*>'
+    Priority: 5
+    SortPriority: 5
+...

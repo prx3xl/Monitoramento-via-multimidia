@@ -1,0 +1,26 @@
+#!/usr/bin/env sh
+set -eu
+
+MSG_FILE="$1"
+FIRST_LINE=$(head -n 1 "$MSG_FILE" | tr -d '\r')
+
+# Permite commits de merge/revert automaticos do Git
+case "$FIRST_LINE" in
+  Merge\ *|Revert\ *)
+    exit 0
+    ;;
+esac
+
+PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9_-]+\))?!?: .{3,100}$'
+
+if ! printf '%s\n' "$FIRST_LINE" | grep -qE "$PATTERN"; then
+  echo "ERRO: Mensagem de commit fora do padrao Conventional Commits." >&2
+  echo "Recebido: '$FIRST_LINE'" >&2
+  echo "" >&2
+  echo "Formato esperado: <tipo>(<escopo>): <descricao curta>" >&2
+  echo "Tipos validos: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert" >&2
+  echo "Exemplos:" >&2
+  echo "  feat(obd): decodificar PID 0x05 de temperatura do motor" >&2
+  echo "  fix(bt): corrigir calculo CRC-16 em pacotes fragmentados" >&2
+  exit 1
+fi

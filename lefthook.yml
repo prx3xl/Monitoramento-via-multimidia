@@ -1,0 +1,37 @@
+# Alternativa sem Python/Node (binario unico em Go) para orquestracao paralela de hooks
+# Instalacao: winget install evilmartians.lefthook  (ou brew install lefthook)
+# Ativacao:   lefthook install
+
+min_version: 1.6.0
+
+pre-commit:
+  parallel: true
+  commands:
+    protect-main-branch:
+      run: |
+        branch=$(git symbolic-ref --short HEAD 2>/dev/null || echo "DETACHED")
+        if [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
+          echo "Commits diretos em $branch bloqueados." && exit 1
+        fi
+
+    banned-unsafe-c:
+      glob: "*.{c,h}"
+      run: |
+        ! grep -nE '\b(gets|strcpy|strcat|sprintf|vsprintf)\s*\(' {staged_files}
+
+    clang-format:
+      glob: "*.{c,h}"
+      run: clang-format --dry-run --Werror {staged_files}
+
+    cppcheck:
+      glob: "*.{c,h}"
+      run: >
+        cppcheck --enable=warning,style,performance,portability
+        --std=c11 --inline-suppr --suppressions-list=.cppcheck-suppressions
+        --error-exitcode=1 -I include {staged_files}
+
+commit-msg:
+  commands:
+    conventional-commits:
+      run: |
+        head -n 1 {1} | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9_-]+\))?!?: .{3,100}$'

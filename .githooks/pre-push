@@ -1,0 +1,21 @@
+#!/usr/bin/env sh
+set -eu
+
+echo "[CarLink pre-push] Executando suite de testes antes do push..."
+
+BUILD_DIR=""
+if [ -d "build/dev-linux" ]; then
+  BUILD_DIR="build/dev-linux"
+elif [ -d "build/dev-windows" ]; then
+  BUILD_DIR="build/dev-windows"
+elif [ -d "build/ci-asan" ]; then
+  BUILD_DIR="build/ci-asan"
+fi
+
+if [ -z "$BUILD_DIR" ]; then
+  echo "Aviso: Nenhum diretorio de build encontrado em build/. Execute cmake --preset <preset> e ctest antes do push." >&2
+  exit 1
+fi
+
+ctest --test-dir "$BUILD_DIR" --output-on-failure
+echo "[CarLink pre-push] Testes aprovados!"

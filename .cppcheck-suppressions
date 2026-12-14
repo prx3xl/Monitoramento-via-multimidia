@@ -1,0 +1,10 @@
+// Supressoes justificadas do Cppcheck para o projeto CarLink OBD-BT
+
+// Funcoes publicas da biblioteca sao consumidas por testes ou pela camada JNI Android
+unusedFunction:*
+
+// Headers de bibliotecas externas (vcpkg / Android NDK) nao precisam de verificacao
+missingIncludeSystem:*
+
+// Permite definicao de JNIEXPORT/JNICALL em ambientes host sem NDK
+unknownMacro:src/jni_bridge.c
